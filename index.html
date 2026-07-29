@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>약수 게임</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;900&amp;display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <style>
+    body { font-family: 'DM Sans', sans-serif; }
+    .game-area { cursor: none; }
+    
+    /* 파스텔 스타일 조준점 (Crosshair) */
+    .crosshair {
+      position: fixed; pointer-events: none; z-index: 9999;
+      width: 80px; height: 80px; transform: translate(-50%, -50%);
+    }
+    .crosshair::before, .crosshair::after {
+      content: ''; position: absolute; background: #ec4899; opacity: 0.85;
+    }
+    .crosshair::before { width: 3px; height: 35%; left: 50%; top: 32.5%; transform: translateX(-50%); border-radius: 2px; }
+    .crosshair::after { height: 3px; width: 35%; top: 50%; left: 32.5%; transform: translateY(-50%); border-radius: 2px; }
+    
+    .crosshair-circle-outer {
+      position: absolute; inset: 0px; border: 2px dashed rgba(236, 72, 153, 0.5); border-radius: 50%;
+      animation: spin 12s linear infinite;
+    }
+    .crosshair-circle {
+      position: absolute; inset: 12px; border: 3px solid #ec4899; border-radius: 50%;
+      box-shadow: 0 0 12px rgba(236, 72, 153, 0.4);
+    }
+    .crosshair-dot {
+      position: absolute; width: 8px; height: 8px; background: #db2777;
+      border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      box-shadow: 0 0 8px #db2777;
+    }
+    @keyframes spin { 100% { transform: rotate(360deg); } }
+
+    /* 파스텔 입체 풍선 스타일 */
+    .balloon {
+      position: absolute; width: 95px; height: 95px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 1.6rem; color: #ffffff;
+      text-shadow: 0 2px 4px rgba(0,0,0,0.2);
+      cursor: none; transition: transform 0.1s; user-select: none;
+      box-shadow: inset -10px -10px 20px rgba(0,0,0,0.12), inset 10px 10px 20px rgba(255,255,255,0.7), 0 8px 15px rgba(0,0,0,0.06);
+    }
+    .balloon.pop { animation: pop 0.3s forwards; }
+    @keyframes pop {
+      0% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.4); opacity: 0.5; }
+      100% { transform: scale(0); opacity: 0; }
+    }
+    .modal-overlay { background: rgba(15, 23, 42, 0.4); backdrop-filter: blur(8px); }
+    
+    .math-symbol {
+      position: absolute; font-size: 2.8rem; opacity: 0.35; pointer-events: none;
+      animation: float-sym 8s ease-in-out infinite; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.05));
+    }
+    @keyframes float-sym {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      50% { transform: translateY(-20px) rotate(10deg); }
+    }
+
+    /* 난이도 버튼 피드백 효과 */
+    .difficulty-btn.active {
+      border-color: #ec4899 !important;
+      background-color: #fdf2f8 !important;
+      color: #db2777 !important;
+      font-weight: 900;
+    }
+  </style>
+  <script src="/_sdk/6030e540d4419216.resizing_sdk.js" type="text/javascript"></script>
+  <script src="/_sdk/935a53bc2e11fb8d.data_sdk.js"></script>
+</head>
+<body class="w-full min-h-screen overflow-hidden relative selection:bg-pink-200" style="background: linear-gradient(135deg, #fef2f2, #e0e7ff, #f3e8ff);">
+
+  <!-- 파스텔 배경 오브젝트 -->
+  <div id="math-bg" class="absolute inset-0 pointer-events-none overflow-hidden z-0">
+    <span class="math-symbol" style="top:5%;left:8%;color:#f87171;animation-delay:0s">÷</span>
+    <span class="math-symbol" style="top:15%;left:75%;color:#818cf8;animation-delay:1s">×</span>
+    <span class="math-symbol" style="top:30%;left:20%;color:#4ade80;animation-delay:2s">+</span>
+    <span class="math-symbol" style="top:50%;left:85%;color:#fbbf24;animation-delay:0.5s">−</span>
+    <span class="math-symbol" style="top:70%;left:10%;color:#a78bfa;animation-delay:3s">π</span>
+    <span class="math-symbol" style="top:80%;left:60%;color:#f472b6;animation-delay:1.5s">√</span>
+    <span class="math-symbol" style="top:40%;left:50%;color:#34d399;animation-delay:2.5s">∞</span>
+    <span class="math-symbol" style="top:60%;left:35%;color:#facc15;animation-delay:4s">%</span>
+    <span class="math-symbol" style="top:10%;left:45%;color:#fb7185;animation-delay:3.5s">Σ</span>
+    <span class="math-symbol" style="top:90%;left:80%;color:#60a5fa;animation-delay:2s">≈</span>
+  </div>
+
+  <!-- 커스텀 조준점 -->
+  <div id="crosshair" class="crosshair hidden">
+    <div class="crosshair-circle-outer"></div>
+    <div class="crosshair-circle"></div>
+    <div class="crosshair-dot"></div>
+  </div>
+
+  <header class="relative z-10 text-center pt-5">
+    <h1 class="text-3xl font-black tracking-tight text-slate-800 drop-shadow-sm">🎯 약수 게임 <span class="text-sm font-semibold text-pink-500 bg-pink-100 px-3 py-1 rounded-full border border-pink-200 ml-2">made by PEH</span></h1>
+  </header>
+
+  <!-- HUD (점수, 난이도, 타이머) -->
+  <div id="hud" class="hidden relative z-10 flex justify-between items-center max-w-xl mx-auto px-8 py-3 my-2 bg-white/60 backdrop-blur-md rounded-2xl shadow-sm border border-white/80">
+    <div class="flex items-center gap-2">
+      <span class="text-slate-500 font-bold text-sm">점수</span>
+      <span id="score-value" class="text-indigo-600 text-3xl font-black">0</span>
+    </div>
+    <div class="flex items-center gap-1.5 bg-slate-100 px-3 py-1 rounded-full border border-slate-200">
+      <span class="text-slate-400 font-bold text-xs">난이도:</span>
+      <span id="diff-display" class="text-xs font-black text-slate-700">보통</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="text-slate-500 font-bold text-sm">남은 시간</span>
+      <span id="timer-value" class="text-rose-500 text-3xl font-black">1:00</span>
+    </div>
+  </div>
+
+  <!-- 타겟 숫자 표시 -->
+  <div id="target-display" class="hidden relative z-10 text-center my-3">
+    <span class="text-slate-600 font-bold text-lg">약수를 찾아라!</span>
+    <span id="target-number" class="text-6xl font-black text-indigo-600 drop-shadow-md mx-3 inline-block transform hover:scale-110 transition"></span>
+  </div>
+
+  <!-- 게임 영역 -->
+  <div id="balloon-area" class="hidden absolute inset-0 top-40 game-area"></div>
+
+  <!-- 시작 화면 -->
+  <div id="start-screen" class="relative z-20 flex flex-col items-center justify-center min-h-[75vh]">
+    <div class="mb-4 transform hover:rotate-6 transition">
+      <svg width="100" height="100" viewBox="0 0 120 120" fill="none">
+        <circle cx="60" cy="60" r="50" fill="#fff" stroke="#f472b6" stroke-width="4"></circle>
+        <circle cx="45" cy="50" r="6" fill="#334155"></circle>
+        <circle cx="75" cy="50" r="6" fill="#334155"></circle>
+        <circle cx="47" cy="48" r="2" fill="#fff"></circle>
+        <circle cx="77" cy="48" r="2" fill="#fff"></circle>
+        <path d="M45 72 Q60 85 75 72" stroke="#334155" stroke-width="3" fill="none" stroke-linecap="round"></path>
+        <text x="54" y="38" font-size="16" font-weight="bold" fill="#ec4899">÷</text>
+        <circle cx="25" cy="55" r="8" fill="#fda4af" opacity="0.6"></circle>
+        <circle cx="95" cy="55" r="8" fill="#fda4af" opacity="0.6"></circle>
+      </svg>
+    </div>
+    
+    <div class="bg-white/70 backdrop-blur-md rounded-3xl p-7 text-center max-w-sm w-full mx-4 shadow-xl border border-white">
+      <h2 class="text-3xl font-black mb-1 text-slate-800">🎈 약수 게임</h2>
+      <p class="text-slate-600 text-sm font-medium mb-5">풍선을 쏴서 약수를 맞혀보세요!<br><span class="text-pink-500 font-bold">1분(60초)</span> 동안 최고 점수를 노려보세요.</p>
+      
+      <!-- 이름 입력 -->
+      <div class="text-left mb-4">
+        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1" for="player-name">이름</label>
+        <input id="player-name" class="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 outline-none focus:border-pink-400 focus:bg-white transition text-sm font-bold" type="text" placeholder="이름 입력">
+      </div>
+
+      <!-- 난이도 선택 -->
+      <div class="text-left mb-6">
+        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">난이도 선택</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" data-diff="easy" class="difficulty-btn py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 font-bold text-xs transition hover:bg-slate-100">🌱 쉬움</button>
+          <button type="button" data-diff="normal" class="difficulty-btn active py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 font-bold text-xs transition hover:bg-slate-100">⚡ 보통</button>
+          <button type="button" data-diff="hard" class="difficulty-btn py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 font-bold text-xs transition hover:bg-slate-100">🔥 어려움</button>
+        </div>
+      </div>
+      
+      <button id="start-btn" class="w-full py-3.5 rounded-xl font-black text-lg text-white bg-gradient-to-r from-pink-400 to-rose-400 hover:from-pink-500 hover:to-rose-500 shadow-md shadow-pink-200 transition hover:scale-[1.02] active:scale-95">게임 시작! 🔫</button>
+    </div>
+  </div>
+
+  <!-- Game Over 모달 -->
+  <div id="game-over" class="hidden fixed inset-0 z-50 modal-overlay flex items-center justify-center">
+    <div class="bg-white/90 backdrop-blur-lg rounded-3xl p-8 text-center max-w-sm w-full mx-4 shadow-2xl border border-white">
+      <h2 class="text-2xl font-black text-slate-800 mb-1">🏆 게임 종료!</h2>
+      <div id="final-score" class="text-5xl font-black text-indigo-600 my-4"></div>
+      <p class="text-slate-500 font-semibold text-sm">당신의 등수</p>
+      <div id="rank-display" class="text-2xl font-black text-emerald-500 mb-5"></div>
+      
+      <div class="mb-6 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">🏅 TOP 3 Leaderboard</p>
+        <div id="top3-list" class="space-y-1.5 text-left"></div>
+      </div>
+      
+      <button id="retry-btn" class="w-full py-3.5 rounded-xl font-black text-lg text-white bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 shadow-md shadow-indigo-100 transition hover:scale-[1.02]">다시 도전하기</button>
+    </div>
+  </div>
+
+  <script>
+    (function() {
+        let audioCtx;
+        function getAudioCtx() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            return audioCtx;
+        }
+        function playGunshot() {
+            const ctx = getAudioCtx();
+            const buf = ctx.createBuffer(1, ctx.sampleRate * 0.15, ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
+            const src = ctx.createBufferSource(); src.buffer = buf;
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(0.6, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.15);
+            src.connect(gain).connect(ctx.destination); src.start();
+        }
+        function playCorrect() {
+            const ctx = getAudioCtx(); const osc = ctx.createOscillator(); const gain = ctx.createGain();
+            osc.frequency.setValueAtTime(600, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.3, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+            osc.connect(gain).connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.2);
+        }
+        function playWrong() {
+            const ctx = getAudioCtx(); const osc = ctx.createOscillator(); const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(200, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(80, ctx.currentTime + 0.3);
+            gain.gain.setValueAtTime(0.3, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+            osc.connect(gain).connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.3);
+        }
+        let bgOsc = null;
+        function startBgMusic() {
+            const ctx = getAudioCtx(); bgOsc = ctx.createOscillator();
+            const gain = ctx.createGain(); bgOsc.type = 'triangle';
+            bgOsc.frequency.setValueAtTime(110, ctx.currentTime);
+            gain.gain.setValueAtTime(0.04, ctx.currentTime);
+            const lfo = ctx.createOscillator(); const lfoGain = ctx.createGain();
+            lfo.frequency.setValueAtTime(0.5, ctx.currentTime); lfoGain.gain.setValueAtTime(20, ctx.currentTime);
+            lfo.connect(lfoGain).connect(bgOsc.frequency); lfo.start();
+            bgOsc.connect(gain).connect(ctx.destination); bgOsc.start();
+            bgOsc._lfo = lfo; bgOsc._gain = gain;
+        }
+        function stopBgMusic() { if (bgOsc) { bgOsc.stop(); bgOsc._lfo.stop(); bgOsc = null; } }
+
+        // 게임 설정값
+        const GAME_DURATION = 60;
+        let score = 0, timeLeft = GAME_DURATION, timerInterval = null;
+        let targetNum = 0, divisors = [], remainingDivisors = [];
+        let balloons = [], animFrameId = null;
+        let allScores = [];
+        let playerName = '';
+        
+        // 난이도 설정 (속도 계수)
+        let selectedDifficulty = 'normal';
+        const DIFFICULTY_SETTINGS = {
+            easy: { name: '쉬움', speedMultiplier: 0.7 },
+            normal: { name: '보통', speedMultiplier: 1.5 },
+            hard: { name: '어려움', speedMultiplier: 3.2 }
+        };
+        
+        const BALLOON_COLORS = ['#f87171','#fb923c','#facc15','#4ade80','#38bdf8','#818cf8','#c084fc','#f472b6','#2dd4bf','#fb7185'];
+
+        function getDivisors(n) {
+            const d = [];
+            for (let i = 1; i <= n; i++) { if (n % i === 0) d.push(i); }
+            return d;
+        }
+        function generateRound() {
+            targetNum = Math.floor(Math.random() * 100) + 1;
+            divisors = getDivisors(targetNum);
+            remainingDivisors = [...divisors];
+            document.getElementById('target-number').textContent = targetNum;
+            createBalloons();
+        }
+        function createBalloons() {
+            const area = document.getElementById('balloon-area'); area.innerHTML = ''; balloons = [];
+            const maxBalloons = Math.max(8, divisors.length);
+            let picks = [...divisors];
+            while (picks.length < maxBalloons) {
+                let r = Math.floor(Math.random() * 100) + 1;
+                if (!divisors.includes(r) && !picks.includes(r)) picks.push(r);
+            }
+            picks.sort(() => Math.random() - 0.5);
+            const areaW = area.clientWidth || window.innerWidth;
+            const areaH = area.clientHeight || (window.innerHeight - 160);
+            
+            const mult = DIFFICULTY_SETTINGS[selectedDifficulty].speedMultiplier;
+
+            picks.forEach((num, i) => {
+                const el = document.createElement('div'); el.className = 'balloon'; el.textContent = num;
+                const color = BALLOON_COLORS[i % BALLOON_COLORS.length];
+                el.style.background = color;
+                const x = Math.random() * (areaW - 100) + 10;
+                const y = Math.random() * (areaH - 120) + 10;
+                el.style.left = x + 'px'; el.style.top = y + 'px';
+                
+                // 난이도 배율을 반영한 velocity
+                const vx = (Math.random() - 0.5) * 2 * mult;
+                const vy = (Math.random() - 0.5) * 2 * mult;
+                
+                const bObj = { el, num, x, y, vx, vy };
+                balloons.push(bObj);
+                el.addEventListener('click', () => shootBalloon(bObj));
+                area.appendChild(el);
+            });
+        }
+        function shootBalloon(b) {
+            playGunshot(); b.el.classList.add('pop');
+            const isDivisor = remainingDivisors.includes(b.num);
+            if (isDivisor) { score += (b.num === 1) ? 2 : 10; remainingDivisors = remainingDivisors.filter(d => d !== b.num); playCorrect(); }
+            else { score -= 5; playWrong(); }
+            document.getElementById('score-value').textContent = score;
+            setTimeout(() => {
+                b.el.remove(); balloons = balloons.filter(x => x !== b);
+                const balloonsHaveDivisor = balloons.some(x => remainingDivisors.includes(x.num));
+                if (remainingDivisors.length === 0 || !balloonsHaveDivisor) {
+                    if (remainingDivisors.length === 0) generateRound(); else createBalloons();
+                }
+            }, 300);
+        }
+        function animateBalloons() {
+            const area = document.getElementById('balloon-area');
+            const areaW = area.clientWidth || window.innerWidth;
+            const areaH = area.clientHeight || (window.innerHeight - 160);
+            balloons.forEach(b => {
+                b.x += b.vx; b.y += b.vy;
+                if (b.x <= 0 || b.x >= areaW - 100) b.vx *= -1;
+                if (b.y <= 0 || b.y >= areaH - 120) b.vy *= -1;
+                b.x = Math.max(0, Math.min(areaW - 100, b.x));
+                b.y = Math.max(0, Math.min(areaH - 120, b.y));
+                b.el.style.left = b.x + 'px'; b.el.style.top = b.y + 'px';
+            });
+            animFrameId = requestAnimationFrame(animateBalloons);
+        }
+        function startGame() {
+            playerName = document.getElementById('player-name').value.trim() || '익명';
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('target-display').classList.remove('hidden');
+            document.getElementById('balloon-area').classList.remove('hidden');
+            document.getElementById('crosshair').classList.remove('hidden');
+            
+            document.getElementById('diff-display').textContent = DIFFICULTY_SETTINGS[selectedDifficulty].name;
+            
+            score = 0; timeLeft = GAME_DURATION;
+            document.getElementById('score-value').textContent = '0';
+            updateTimer(); generateRound(); animateBalloons(); startBgMusic();
+            timerInterval = setInterval(() => { timeLeft--; updateTimer(); if (timeLeft <= 0) endGame(); }, 1000);
+        }
+        function updateTimer() {
+            const m = Math.floor(timeLeft / 60); const s = timeLeft % 60;
+            document.getElementById('timer-value').textContent = m + ':' + String(s).padStart(2, '0');
+        }
+        function renderTop3() {
+            const sorted = [...allScores].sort((a, b) => b.score - a.score).slice(0, 3);
+            const list = document.getElementById('top3-list');
+            list.innerHTML = '';
+            const medals = ['🥇', '🥈', '🥉'];
+            sorted.forEach((entry, i) => {
+                const row = document.createElement('div');
+                row.className = 'flex justify-between items-center px-3 py-1.5 rounded-lg bg-white border border-slate-100 shadow-sm';
+                row.innerHTML = `<span class="text-slate-700 font-bold text-sm">${medals[i]} ${entry.player_name || '익명'}</span><span class="text-indigo-600 font-black text-sm">${entry.score}점</span>`;
+                list.appendChild(row);
+            });
+            if (sorted.length === 0) {
+                list.innerHTML = '<p class="text-slate-400 text-center text-xs py-1">아직 기록이 없습니다</p>';
+            }
+        }
+        async function endGame() {
+            clearInterval(timerInterval); cancelAnimationFrame(animFrameId); stopBgMusic();
+            document.getElementById('balloon-area').classList.add('hidden');
+            document.getElementById('crosshair').classList.add('hidden');
+            document.getElementById('final-score').textContent = score + '점';
+            if (window.dataSdk) {
+                await window.dataSdk.create({ player_name: playerName, score: score, played_at: new Date().toISOString() });
+            }
+            const rank = allScores.filter(s => s.score > score).length + 1;
+            document.getElementById('rank-display').textContent = rank + '등 / ' + (allScores.length + 1) + '명';
+            renderTop3();
+            document.getElementById('game-over').classList.remove('hidden');
+        }
+        
+        // 난이도 버튼 클릭 이벤트 처리
+        document.querySelectorAll('.difficulty-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('.difficulty-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedDifficulty = btn.getAttribute('data-diff');
+            });
+        });
+
+        document.addEventListener('mousemove', e => {
+            const ch = document.getElementById('crosshair');
+            ch.style.left = e.clientX + 'px'; ch.style.top = e.clientY + 'px';
+        });
+        const handler = { onDataChanged(data) { allScores = data; } };
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        document.getElementById('retry-btn').addEventListener('click', () => {
+            document.getElementById('game-over').classList.add('hidden');
+            document.getElementById('start-screen').classList.remove('hidden');
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('target-display').classList.add('hidden');
+        });
+        document.getElementById('player-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); startGame(); } });
+        if (window.dataSdk) { window.dataSdk.init(handler); }
+        lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>
